@@ -11,6 +11,46 @@ from google import genai
 from google.genai import types
 from ddgs import DDGS
 import requests
+import psutil
+
+def cek_status_sistem() -> str:
+    """Mengecek penggunaan CPU, penggunaan RAM, dan suhu CPU saat ini di Arch Linux."""
+    cpu_persen = psutil.cpu_percent(interval=0.5)
+    ram = psutil.virtual_memory()
+    ram_terpakai_gb = ram.used / (1024 ** 3)
+    ram_total_gb = ram.total / (1024 ** 3)
+
+    # Baca suhu CPU dari psutil sensors atau /sys/class/thermal
+    suhu_info = "Tidak terdeteksi"
+    try:
+        temps = psutil.sensors_temperatures()
+        if temps:
+            for nama_chip, daftar_sensor in temps.items():
+                for s in daftar_sensor:
+                    if s.current and s.current > 0:
+                        suhu_info = f"{s.current:.1f}°C ({nama_chip})"
+                        break
+                if suhu_info != "Tidak terdeteksi":
+                    break
+    except Exception:
+        pass
+
+    if suhu_info == "Tidak terdeteksi":
+        for zone in sorted(Path("/sys/class/thermal").glob("thermal_zone*/temp")):
+            try:
+                nilai = int(zone.read_text().strip()) / 1000.0
+                if 10 < nilai < 120:
+                    suhu_info = f"{nilai:.1f}°C"
+                    break
+            except Exception:
+                continue
+
+    return (
+        f"CPU: {cpu_persen}% | "
+        f"RAM: {ram_terpakai_gb:.2f} GB / {ram_total_gb:.2f} GB ({ram.percent}%) | "
+        f"Suhu CPU: {suhu_info}"
+    )
+
 
 # --- DAFTAR TOOLS / FUNGSI SISTEM ---
 
@@ -212,6 +252,7 @@ def buat_sesi_chat(client):
         pasang_timer,
         atur_alarm,
         hitung_matematika,
+        cek_status_sistem,
     ]
 
     instruksi_sistem = (
