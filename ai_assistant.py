@@ -12,6 +12,9 @@ from google.genai import types
 from ddgs import DDGS
 import requests
 import psutil
+from overlay_ui import tampilkan_popup, jalankan_chat_overlay
+
+# --- DAFTAR TOOLS / FUNGSI SISTEM ---
 
 def cek_status_sistem() -> str:
     """Mengecek penggunaan CPU, penggunaan RAM, dan suhu CPU saat ini di Arch Linux."""
@@ -20,7 +23,6 @@ def cek_status_sistem() -> str:
     ram_terpakai_gb = ram.used / (1024 ** 3)
     ram_total_gb = ram.total / (1024 ** 3)
 
-    # Baca suhu CPU dari psutil sensors atau /sys/class/thermal
     suhu_info = "Tidak terdeteksi"
     try:
         temps = psutil.sensors_temperatures()
@@ -51,11 +53,8 @@ def cek_status_sistem() -> str:
         f"Suhu CPU: {suhu_info}"
     )
 
-
-# --- DAFTAR TOOLS / FUNGSI SISTEM ---
-
 def buka_aplikasi(nama_aplikasi: str) -> str:
-    """Membuka aplikasi desktop yang terpasang di menu KDE Plasma (misal: Horizon, xHorizon, PineconeMC, Heroic, Firefox)."""
+    """Membuka aplikasi desktop yang terpasang di menu KDE Plasma (misal: Horizon, System Settings, Firefox, Dolphin)."""
     kata_kunci = nama_aplikasi.lower().strip()
     
     lokasi_desktop = [
@@ -86,7 +85,6 @@ def buka_aplikasi(nama_aplikasi: str) -> str:
                     elif baris.strip().lower() == "nodisplay=true":
                         no_display = True
 
-                # Abaikan entri tersembunyi (NoDisplay=true) seperti horizon.desktop
                 if no_display or not exec_cmd:
                     continue
 
@@ -101,7 +99,6 @@ def buka_aplikasi(nama_aplikasi: str) -> str:
                     if not os.path.isabs(bin_utama) and not shutil.which(bin_utama):
                         continue
 
-                    # Jika Path= tidak diatur, pakai folder tempat biner berada
                     if not work_dir and os.path.isabs(bin_utama):
                         work_dir = os.path.dirname(bin_utama)
 
@@ -114,7 +111,6 @@ def buka_aplikasi(nama_aplikasi: str) -> str:
         nama_cocok, exec_cmd, work_dir, path_desktop = kandidat[0]
         cwd_valid = work_dir if (work_dir and os.path.isdir(work_dir)) else None
 
-        # Eksekusi langsung dengan environment sesi KDE aktif
         subprocess.Popen(
             exec_cmd,
             shell=True,
@@ -132,6 +128,62 @@ def buka_aplikasi(nama_aplikasi: str) -> str:
 
     return f"Aplikasi '{nama_aplikasi}' tidak ditemukan di menu sistem."
 
+def tutup_aplikasi(nama_aplikasi: str) -> str:
+    """Menutup aplikasi yang sedang berjalan di Linux (misal: firefox, dolphin, horizon, systemsettings, libreoffice)."""
+    kata_kunci = nama_aplikasi.lower().strip()
+    kata_rapat = kata_kunci.replace(" ", "")
+
+    daftar_dilindungi = {
+        "systemd", "kwin_wayland", "kwin_x11", "plasmashell",
+        "sddm", "xorg", "fish", "bash", "konsole", "python", "python3"
+    }
+    if kata_kunci in daftar_dilindungi or kata_rapat in daftar_dilindungi:
+        return f"Demi keamanan, proses '{nama_aplikasi}' tidak boleh ditutup."
+
+    target_nama = {kata_kunci, kata_rapat}
+    if "libreoffice" in kata_kunci:
+        target_nama.add("soffice")
+    if "setting" in kata_kunci or "pengaturan" in kata_kunci:
+        target_nama.add("systemsettings")
+
+    for folder in [Path.home() / ".local/share/applications", Path("/usr/share/applications")]:
+        if not folder.exists():
+            continue
+        for f in folder.rglob("*.desktop"):
+            try:
+                isi = f.read_text(encoding="utf-8", errors="ignore")
+                if kata_kunci in isi.lower() or kata_rapat in f.stem.lower().replace("-", ""):
+                    for baris in isi.splitlines():
+                        if baris.startswith("Exec="):
+                            biner = os.path.basename(baris.split("=", 1)[1].split()[0].strip('"'))
+                            if biner and biner.lower() not in daftar_dilindungi:
+                                target_nama.add(biner.lower())
+            except Exception:
+                continue
+
+    pid_sendiri = os.getpid()
+    tertutup = []
+
+    for proc in psutil.process_iter(["pid", "name", "cmdline"]):
+        try:
+            if proc.info["pid"] == pid_sendiri:
+                continue
+            nama_proc = (proc.info["name"] or "").lower()
+            cmd_proc = " ".join(proc.info["cmdline"] or []).lower()
+
+            if "ai_assistant.py" in cmd_proc or "ai_watch.py" in cmd_proc:
+                continue
+
+            if any(t in nama_proc or t in cmd_proc for t in target_nama if len(t) >= 3):
+                proc.terminate()
+                tertutup.append(proc.info["name"])
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+
+    if not tertutup:
+        return f"Tidak ditemukan aplikasi berjalan yang cocok dengan '{nama_aplikasi}'."
+
+    return f"Berhasil menutup aplikasi: {', '.join(sorted(set(tertutup)))}"
 
 def buka_folder(path_folder: str) -> str:
     """Membuka folder tertentu di file manager Dolphin. Gunakan ~ untuk home directory."""
@@ -244,6 +296,7 @@ def hitung_matematika(ekspresi: str) -> str:
 def buat_sesi_chat(client):
     daftar_tools = [
         buka_aplikasi,
+        tutup_aplikasi,
         buka_folder,
         cari_browser,
         cari_gambar,
@@ -256,11 +309,12 @@ def buat_sesi_chat(client):
     ]
 
     instruksi_sistem = (
-        "Kamu adalah asisten desktop pribadi di Arch Linux KDE Plasma. "
+        "Kamu adalah Oryn Beta, asisten desktop pribadi di Arch Linux KDE Plasma. "
         "Gunakan tools yang tersedia untuk mengeksekusi permintaan user secara langsung. "
         "Jangan membuka browser jika user meminta membuka aplikasi lokal, cek dulu dengan `buka_aplikasi`. "
+        "Gunakan `tutup_aplikasi` setiap kali user meminta menutup atau menghentikan aplikasi yang sedang berjalan. "
         "Jika user meminta dibuatkan kode program, tulis kode lengkap yang bersih dan simpan ke file menggunakan tool `buat_file_atau_folder`. "
-        "Jawab singkat dan santai dalam Bahasa Indonesia."
+        "Jawab singkat dan santai dalam Bahasa Indonesia, dan JANGAN PERNAH menggunakan emoji atau emotikon dalam jawabanmu."
     )
 
     return client.chats.create(
@@ -291,21 +345,13 @@ def main():
     chat = buat_sesi_chat(client)
 
     if len(sys.argv) > 1 and sys.argv[1] == "--gui":
-        proc = subprocess.run(
-            ["kdialog", "--title", "Arch AI Assistant", "--inputbox", "Mau ngapain hari ini?"],
-            capture_output=True, text=True
-        )
-        prompt = proc.stdout.strip()
-        if not prompt:
-            sys.exit(0)
-        jawaban = kirim_pesan_aman(chat, prompt)
-        subprocess.run(["notify-send", "-i", "dialog-information", "AI Assistant", jawaban[:200]])
+        jalankan_chat_overlay(lambda pesan: kirim_pesan_aman(chat, pesan))
     elif len(sys.argv) > 1:
         prompt = " ".join(sys.argv[1:])
         hasil = kirim_pesan_aman(chat, prompt)
         print(f"\n[AI Assistant]: {hasil}")
     else:
-        print("Mode Interaktif Arch AI Assistant (ketik 'exit' untuk keluar)")
+        print("Mode Interaktif Oryn Beta (ketik 'exit' untuk keluar)")
         while True:
             try:
                 user_in = input("\nKamu > ").strip()

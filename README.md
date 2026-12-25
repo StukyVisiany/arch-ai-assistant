@@ -1,4 +1,4 @@
-# Arch AI Assistant & Build Watcher
+# Oryn Beta & Build Watcher
 
 Asisten desktop ringan berbasis Python dan Gemini API untuk Arch Linux (KDE Plasma).
 
