@@ -16,6 +16,27 @@ from overlay_ui import tampilkan_popup, jalankan_chat_overlay
 
 # --- DAFTAR TOOLS / FUNGSI SISTEM ---
 
+def muat_semua_plugin() -> list:
+    """Memuat semua tool secara otomatis dari file .py di dalam folder plugins/."""
+    plugin_dir = Path(__file__).resolve().parent / "plugins"
+    tools_ekstra = []
+    if not plugin_dir.exists():
+        return tools_ekstra
+
+    for file_py in sorted(plugin_dir.glob("*.py")):
+        if file_py.name.startswith("_"):
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location(f"oryn_plugin_{file_py.stem}", file_py)
+            if spec and spec.loader:
+                modul = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(modul)
+                if hasattr(modul, "TOOLS") and isinstance(modul.TOOLS, list):
+                    tools_ekstra.extend(modul.TOOLS)
+        except Exception as e:
+            print(f"[Plugin Warning] Gagal memuat {file_py.name}: {e}")
+    return tools_ekstra
+
 def cek_status_sistem() -> str:
     """Mengecek penggunaan CPU, penggunaan RAM, dan suhu CPU saat ini di Arch Linux."""
     cpu_persen = psutil.cpu_percent(interval=0.5)
@@ -293,7 +314,6 @@ def hitung_matematika(ekspresi: str) -> str:
 
 # --- OTAK UTAMA GEMINI FUNCTION CALLING ---
 
-def buat_sesi_chat(client):
     daftar_tools = [
         buka_aplikasi,
         tutup_aplikasi,
@@ -307,6 +327,7 @@ def buat_sesi_chat(client):
         hitung_matematika,
         cek_status_sistem,
     ]
+    daftar_tools.extend(muat_semua_plugin())
 
     instruksi_sistem = (
         "Kamu adalah Oryn Beta, asisten desktop pribadi di Arch Linux KDE Plasma. "
