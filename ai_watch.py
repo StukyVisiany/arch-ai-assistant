@@ -4,6 +4,9 @@ import sys
 import subprocess
 from google import genai
 
+def tampilkan_overlay(judul, isi_teks):
+    tampilkan_popup(judul, isi_teks, mode_error=True)
+
 def tampilkan_notif(judul, pesan):
     subprocess.run(["notify-send", "-u", "critical", "-i", "dialog-error", judul, pesan])
 

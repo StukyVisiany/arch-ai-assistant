@@ -2,3 +2,7 @@ google-genai
 ddgs
 requests
 psutil
+PyQt6
+SpeechRecognition
+edge-tts
+fish-audio-sdk
