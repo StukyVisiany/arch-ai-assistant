@@ -6,6 +6,7 @@ import shutil
 import datetime
 import webbrowser
 import subprocess
+import importlib.util
 from pathlib import Path
 from google import genai
 from google.genai import types
@@ -15,27 +16,6 @@ import psutil
 from overlay_ui import tampilkan_popup, jalankan_chat_overlay
 
 # --- DAFTAR TOOLS / FUNGSI SISTEM ---
-
-def muat_semua_plugin() -> list:
-    """Memuat semua tool secara otomatis dari file .py di dalam folder plugins/."""
-    plugin_dir = Path(__file__).resolve().parent / "plugins"
-    tools_ekstra = []
-    if not plugin_dir.exists():
-        return tools_ekstra
-
-    for file_py in sorted(plugin_dir.glob("*.py")):
-        if file_py.name.startswith("_"):
-            continue
-        try:
-            spec = importlib.util.spec_from_file_location(f"oryn_plugin_{file_py.stem}", file_py)
-            if spec and spec.loader:
-                modul = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(modul)
-                if hasattr(modul, "TOOLS") and isinstance(modul.TOOLS, list):
-                    tools_ekstra.extend(modul.TOOLS)
-        except Exception as e:
-            print(f"[Plugin Warning] Gagal memuat {file_py.name}: {e}")
-    return tools_ekstra
 
 def cek_status_sistem() -> str:
     """Mengecek penggunaan CPU, penggunaan RAM, dan suhu CPU saat ini di Arch Linux."""
@@ -312,8 +292,32 @@ def hitung_matematika(ekspresi: str) -> str:
     except Exception as e:
         return f"Gagal menghitung '{ekspresi}': {e}"
 
+# --- PEMUAT PLUGIN OTOMATIS ---
+
+def muat_semua_plugin() -> list:
+    """Memuat semua tool secara otomatis dari file .py di dalam folder plugins/."""
+    plugin_dir = Path(__file__).resolve().parent / "plugins"
+    tools_ekstra = []
+    if not plugin_dir.exists():
+        return tools_ekstra
+
+    for file_py in sorted(plugin_dir.glob("*.py")):
+        if file_py.name.startswith("_"):
+            continue
+        try:
+            spec = importlib.util.spec_from_file_location(f"oryn_plugin_{file_py.stem}", file_py)
+            if spec and spec.loader:
+                modul = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(modul)
+                if hasattr(modul, "TOOLS") and isinstance(modul.TOOLS, list):
+                    tools_ekstra.extend(modul.TOOLS)
+        except Exception as e:
+            print(f"[Plugin Warning] Gagal memuat {file_py.name}: {e}")
+    return tools_ekstra
+
 # --- OTAK UTAMA GEMINI FUNCTION CALLING ---
 
+def buat_sesi_chat(client):
     daftar_tools = [
         buka_aplikasi,
         tutup_aplikasi,
@@ -331,7 +335,7 @@ def hitung_matematika(ekspresi: str) -> str:
 
     instruksi_sistem = (
         "Kamu adalah Oryn Beta, asisten desktop pribadi di Arch Linux KDE Plasma. "
-        "Gunakan tools yang tersedia untuk mengeksekusi permintaan user secara langsung. "
+        "Gunakan tools yang tersedia (termasuk plugin) untuk mengeksekusi permintaan user secara langsung. "
         "Jangan membuka browser jika user meminta membuka aplikasi lokal, cek dulu dengan `buka_aplikasi`. "
         "Gunakan `tutup_aplikasi` setiap kali user meminta menutup atau menghentikan aplikasi yang sedang berjalan. "
         "Jika user meminta dibuatkan kode program, tulis kode lengkap yang bersih dan simpan ke file menggunakan tool `buat_file_atau_folder`. "
@@ -370,7 +374,7 @@ def main():
     elif len(sys.argv) > 1:
         prompt = " ".join(sys.argv[1:])
         hasil = kirim_pesan_aman(chat, prompt)
-        print(f"\n[AI Assistant]: {hasil}")
+        print(f"\n[Oryn Beta]: {hasil}")
     else:
         print("Mode Interaktif Oryn Beta (ketik 'exit' untuk keluar)")
         while True:
@@ -380,9 +384,10 @@ def main():
                     break
                 if user_in:
                     hasil = kirim_pesan_aman(chat, user_in)
-                    print(f"\n[AI Assistant]: {hasil}")
+                    print(f"\n[Oryn Beta]: {hasil}")
             except KeyboardInterrupt:
                 break
 
 if __name__ == "__main__":
     main()
+
